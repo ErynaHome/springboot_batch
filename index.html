@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>다이나모디비 버전을 v2버전으로!</title>
+
+    <!-- 자바스크립트에서 AWS로 접근 할 때 사용하는 라이브러리! -->
+    <script src="https://sdk.amazonaws.com/js/aws-sdk-2.1500.0.min.js"></script>
+</head>
+
+<body>
+    <div>
+        <h3>실시간 재고 확인</h3>
+        <p>남은 재고 : <span id="stock-count">확인 중...</span> </p>
+        <button onclick="updateStock()"> 지금 바로 구매!</button>
+    </div>
+
+    <script>
+        // 1. AWS 객체를 생성을 하고 내가 접근 할 수있는 액세스키 
+        //    나 누구다!!! 객체라고 보면됨!
+        AWS.config.update(
+            {
+                region: 'ap-northeast-2',
+               // accessKeyId: '',
+               // secretAccessKey: ''
+            }
+        );
+
+        // 2. 다이나모디비에 접근 할 수있도록 객체 생성!
+        //    get,put,update,delete 전부 수행!(접근 객체다!)
+        const ddb = new AWS.DynamoDB.DocumentClient();
+        const TABLE = "Stock";
+        const ID = "product";
+
+        // console.log("db:",ddb);
+        // console.log("AWS:",AWS);
+
+        // 3. 실제 재고 가져오기 
+        function checkStock() {
+            ddb.get(
+                // -1. 다이나모 디비 접근 정보
+                {
+                    TableName: TABLE,
+                    Key: {
+                        id: ID
+                    }
+                },
+                // -2. 위에 요청으로 디비에 접근 해서 조회를 한다.
+                //    응답은 받아온다. 에러든 정상요청이든!
+                (err, data) => {
+                    if (err) {
+                        console.error("재고 조회 에러:", err);
+                        return; //함수 종료!
+                    }
+                    // -3. 응답 로그 찍음
+                    console.log("응답 온 객체: ", data);
+
+                    // -4. 값 꺼내기 
+                    console.log("item꺼내기 count: ", data.Item.count);
+
+                    // -5. 재고 태그에 넣기 
+                    document.getElementById("stock-count")
+                        .textContent = data.Item.count;
+
+                    // 만약 재고가 없다면  버튼 비활성화
+                }
+            );
+        }
+        //  재고를 임의로 1초에 한번씩 감소시키는 코드를 구현
+        //  위에 재고함수를 1초에 한번씩 실행한다. 
+        //  재고는 1초에 한번씩 자동으로 checkStock()함수가 실행된다.
+        //  setInterval() 타이머 번호로 중지 가능하다. 
+        // 함수가 실행하고 나면 타이머 번호를 변수에 저장한다.
+        const intervalId = setInterval(checkStock, 1000);
+
+        //4. 조건부 업데이트(재고 깎기)
+        function updateStock() {
+            // -1. 테이블 정보
+            const params = {
+                TableName: TABLE,
+                Key: {
+                    id: ID
+                },
+                //-2.재고 1 감소
+                UpdateExpression: "SET #c = #c - :one",
+
+                //-3. 재고가 0보다 클때만 실행!(조건문)
+                ConditionExpression: "#c > :zero",
+
+                //-4. 실제 컬럼명 
+                ExpressionAttributeNames: {
+                    "#c": "count"
+                },
+                //-5. 실제 변수값들 저장
+                ExpressionAttributeValues: {
+                    ":one": 1,
+                    ":zero": 0
+                },
+            };
+
+            // ddb를 이용해서 실제 AWS로 전송하기 
+            ddb.update(params, (err, data) => {
+                console.log(err);
+                console.log(data);
+                if (err) {
+                    if (err.code == "ConditionalCheckFailedException") {
+                        alert("솔드 아웃! 간발의 차이로 놓치셨네요!!💢");
+                        // 솔드 아웃되면 setInterval()이거 멈추기!
+                        clearInterval(intervalId);
+
+                    } else {
+                        alert("다른 에러: ", err.message);
+                    }
+                } else {
+                    alert("구매 성공! 축하합니다. 🌟");
+                }
+            });
+        }
+
+
+
+    </script>
+    <!-- 현재 index.html 파일을 EC2로 옮겨주세요! -->
+
+</body>
+
+</html>
